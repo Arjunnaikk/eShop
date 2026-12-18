@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>EShoppingZone - Razorpay Checkout</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #18191a;
+            color: #e4e6eb;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+        .card {
+            background: #242526;
+            padding: 32px;
+            border-radius: 12px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+            width: 400px;
+            text-align: center;
+        }
+        h2 { margin-top: 0; color: #ffffff; }
+        p { color: #b0b3b8; font-size: 14px; margin-bottom: 20px; }
+        label {
+            display: block;
+            text-align: left;
+            font-size: 13px;
+            color: #b0b3b8;
+            margin-bottom: 6px;
+            font-weight: 600;
+        }
+        input, textarea {
+            width: 100%;
+            padding: 10px;
+            margin-bottom: 16px;
+            border: 1px solid #3a3b3c;
+            border-radius: 6px;
+            background: #3a3b3c;
+            color: #ffffff;
+            font-size: 14px;
+            box-sizing: border-box;
+        }
+        textarea { resize: vertical; height: 60px; font-family: monospace; font-size: 12px; }
+        button {
+            width: 100%;
+            padding: 12px;
+            background-color: #2e89ff;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        button:hover { background-color: #1a73e8; }
+        #status-box {
+            margin-top: 20px;
+            padding: 12px;
+            border-radius: 6px;
+            display: none;
+            font-size: 14px;
+            word-break: break-all;
+            text-align: left;
+        }
+        .success { background: #1b3823; color: #4ade80; border: 1px solid #2e7d32; }
+        .error { background: #3d1c1c; color: #f87171; border: 1px solid #c62828; }
+    </style>
+    <!-- Razorpay Checkout JavaScript -->
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+</head>
+<body>
+
+<div class="card">
+    <h2>EShoppingZone Payment</h2>
+    <p>Pay securely via Razorpay</p>
+
+    <label for="jwtToken">JWT Bearer Token (from /api/users/login):</label>
+    <textarea id="jwtToken" placeholder="Paste your Bearer token here..."></textarea>
+
+    <label for="orderId">Order ID:</label>
+    <input type="number" id="orderId" value="3" placeholder="Enter Order ID" />
+
+    <button id="pay-btn" onclick="initiatePayment()">Pay with Razorpay</button>
+
+    <div id="status-box"></div>
+</div>
+
+<script>
+    // Route through API Gateway (:8080) or directly to Payment Service (:8085)
+    const BASE_URL = "http://localhost:8085/api/payments";
+
+    async function initiatePayment() {
+        const orderId = document.getElementById("orderId").value;
+        const token = document.getElementById("jwtToken").value.trim();
+        const statusBox = document.getElementById("status-box");
+        const btn = document.getElementById("pay-btn");
+
+        if (!orderId) {
+            alert("Please enter a valid Order ID");
+            return;
+        }
+
+        btn.disabled = true;
+        btn.innerText = "Connecting to Gateway...";
+        statusBox.style.display = "none";
+
+        // Build headers: include Bearer token if provided
+        const headers = { "Content-Type": "application/json" };
+        if (token) {
+            headers["Authorization"] = token.startsWith("Bearer ") ? token : "Bearer " + token;
+        }
+
+        try {
+            // 1. Create Razorpay order via API Gateway
+            const response = await fetch(`${BASE_URL}/create-order`, {
+                method: "POST",
+                headers: headers,
+                body: JSON.stringify({ orderId: parseInt(orderId) })
+            });
+
+            if (!response.ok) {
+                const errText = await response.text();
+                let errMsg = `HTTP ${response.status}`;
+                try {
+                    const parsed = JSON.parse(errText);
+                    errMsg = parsed.message || parsed.error || errMsg;
+                } catch(e) {
+                    errMsg = errText || errMsg;
+                }
+                throw new Error(errMsg);
+            }
+
+            const data = await response.json();
+
+            // 2. Open Razorpay Checkout UI Modal
+            const options = {
+                key: data.keyId,
+                amount: Math.round(data.amount * 100),
+                currency: data.currency || "INR",
+                name: "EShoppingZone",
+                description: "Payment for Order #" + data.orderId,
+                order_id: data.razorpayOrderId,
+                handler: async function (razorpayResponse) {
+                    statusBox.className = "success";
+                    statusBox.style.display = "block";
+                    statusBox.innerText = "Payment completed. Verifying signature...";
+
+                    const verifyRes = await fetch(`${BASE_URL}/verify`, {
+                        method: "POST",
+                        headers: headers,
+                        body: JSON.stringify({
+                            orderId: parseInt(orderId),
+                            razorpayOrderId: razorpayResponse.razorpay_order_id,
+                            razorpayPaymentId: razorpayResponse.razorpay_payment_id,
+                            razorpaySignature: razorpayResponse.razorpay_signature
+                        })
+                    });
+
+                    const verifyData = await verifyRes.json();
+                    if (verifyRes.ok) {
+                        statusBox.innerHTML = `<strong>Payment Verified!</strong><br>
+                                               Status: ${verifyData.status}<br>
+                                               Payment ID: ${verifyData.razorpayPaymentId}`;
+                    } else {
+                        statusBox.className = "error";
+                        statusBox.innerText = "Verification failed: " + (verifyData.message || "Invalid signature");
+                    }
+                    btn.disabled = false;
+                    btn.innerText = "Pay with Razorpay";
+                },
+                modal: {
+                    ondismiss: function() {
+                        btn.disabled = false;
+                        btn.innerText = "Pay with Razorpay";
+                    }
+                }
+            };
+
+            const rzp = new Razorpay(options);
+            rzp.open();
+
+        } catch (error) {
+            statusBox.className = "error";
+            statusBox.style.display = "block";
+            statusBox.innerHTML = `<strong>Error:</strong> ${error.message}`;
+            btn.disabled = false;
+            btn.innerText = "Pay with Razorpay";
+        }
+    }
+</script>
+
+</body>
+</html>

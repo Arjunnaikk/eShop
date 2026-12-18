@@ -1,0 +1,31 @@
+# Maven / Java
+**/target/
+!.mvn/wrapper/maven-wrapper.jar
+*.class
+*.jar
+*.war
+*.ear
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+
+# Angular / Node
+node_modules/
+dist/
+.angular/
+
+# OS & Logs
+.DS_Store
+Thumbs.db
+*.log
+
+# Local archives & scratch files
+*.zip
+scratch_test_svg.html
