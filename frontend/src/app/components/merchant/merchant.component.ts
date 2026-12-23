@@ -3,9 +3,11 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ProductService } from '../../services/product.service';
+import { OrderService } from '../../services/order.service';
 import { AuthService } from '../../services/auth.service';
 import { ToastService } from '../../services/toast.service';
 import { Product, CreateProductRequest } from '../../models/product.model';
+import { OrderResponse } from '../../models/order.model';
 
 @Component({
   selector: 'app-merchant',
@@ -109,9 +111,30 @@ import { Product, CreateProductRequest } from '../../models/product.model';
 
         <!-- Product Inventory Table (Without Image column as requested) -->
         <div class="card">
-          <div class="card-header">
-            <span class="card-title">Product Inventory</span>
-            <span class="product-total">{{ products.length }} items</span>
+          <div class="card-header inventory-header">
+            <div class="inventory-title-group">
+              <span class="card-title">Product Inventory</span>
+              <span class="product-total">
+                {{ searchQuery.trim() ? filteredProducts.length + ' of ' + products.length : products.length }} items
+              </span>
+            </div>
+            @if (products.length > 0) {
+              <div class="inventory-search-wrap">
+                <input
+                  type="text"
+                  [(ngModel)]="searchQuery"
+                  (ngModelChange)="onSearchChange()"
+                  name="inventorySearch"
+                  class="inventory-search-input"
+                  placeholder="Search by name, category..."
+                />
+                @if (searchQuery) {
+                  <button type="button" class="btn-clear-search" (click)="clearSearch()" title="Clear search">
+                    Clear
+                  </button>
+                }
+              </div>
+            }
           </div>
 
           @if (loading) {
@@ -123,6 +146,11 @@ import { Product, CreateProductRequest } from '../../models/product.model';
             <div class="state-card" style="padding: 40px;">
               <p class="state-title">No products listed</p>
               <p class="state-desc">Use the form above to list your first product.</p>
+            </div>
+          } @else if (filteredProducts.length === 0) {
+            <div class="state-card" style="padding: 40px;">
+              <p class="state-title">No matching products</p>
+              <p class="state-desc">No inventory items match "{{ searchQuery }}".</p>
             </div>
           } @else {
             <div class="table-container">
@@ -166,7 +194,7 @@ import { Product, CreateProductRequest } from '../../models/product.model';
             <!-- Pagination Bar -->
             <div class="pagination-bar">
               <span class="pagination-info">
-                Showing {{ startItemIndex }}–{{ endItemIndex }} of {{ products.length }}
+                Showing {{ startItemIndex }}–{{ endItemIndex }} of {{ filteredProducts.length }}
               </span>
               <div class="pagination-controls">
                 <button
@@ -196,6 +224,135 @@ import { Product, CreateProductRequest } from '../../models/product.model';
                   Next
                 </button>
               </div>
+            </div>
+          }
+        </div>
+
+        <!-- Customer Orders & Delivery Management -->
+        <div class="card">
+          <div class="card-header inventory-header">
+            <div class="inventory-title-group">
+              <span class="card-title">Customer Orders & Delivery</span>
+              <span class="product-total">{{ merchantOrders.length }} orders</span>
+            </div>
+            <button type="button" class="btn-toggle" (click)="loadMerchantOrders()">Refresh</button>
+          </div>
+
+          @if (ordersLoading) {
+            <div class="state-card" style="padding: 40px;">
+              <div class="spinner"></div>
+              <p class="state-desc">Loading orders...</p>
+            </div>
+          } @else if (merchantOrders.length === 0) {
+            <div class="state-card" style="padding: 40px;">
+              <p class="state-title">No orders yet</p>
+              <p class="state-desc">Orders placed for your products will appear here.</p>
+            </div>
+          } @else {
+            <div class="table-container">
+              <table class="inventory-table">
+                <thead>
+                  <tr>
+                    <th>Order</th>
+                    <th>Items</th>
+                    <th>Payment</th>
+                    <th>Total</th>
+                    <th>Status</th>
+                    <th class="text-right">Update Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (o of merchantOrders; track (o.orderId || o.id)) {
+                    @for (item of o.items; track (item.orderItemId || item.productId)) {
+                      <tr>
+                        <td>
+                          <div class="product-cell-name">#ORD-{{ o.orderId || o.id }}</div>
+                          <div class="order-sub-date">{{ o.createdAt | date:'d MMM, h:mm a' }}</div>
+                        </td>
+                        <td>
+                          <div class="order-item-line">{{ item.productName }} × {{ item.quantity }}</div>
+                          @if (item.refundReason || o.refundReason) {
+                            <div class="refund-reason-line">Refund reason: {{ item.refundReason || o.refundReason }}</div>
+                          }
+                        </td>
+                        <td>
+                          <span class="cat-pill">{{ o.paymentMethod }}</span>
+                        </td>
+                        <td class="product-price">₹{{ item.subTotal }}</td>
+                        <td>
+                          <span
+                            class="order-status-pill"
+                            [class.status-delivered]="(item.itemStatus || o.status) === 'DELIVERED'"
+                            [class.status-cancelled]="(item.itemStatus || o.status) === 'CANCELLED' || (item.itemStatus || o.status) === 'FAILED'"
+                            [class.status-refund]="(item.itemStatus || o.status) === 'REFUND_REQUESTED' || (item.itemStatus || o.status) === 'REFUNDED'"
+                          >
+                            {{ item.itemStatus || o.status }}
+                          </span>
+                        </td>
+                        <td class="text-right">
+                          <div class="action-btn-group">
+                            @if ((item.itemStatus || o.status) === 'CONFIRMED') {
+                              <button
+                                type="button"
+                                class="btn-edit"
+                                [disabled]="updatingOrderId === (o.orderId || o.id)"
+                                (click)="onUpdateItemStatus((o.orderId || o.id)!, item.orderItemId, 'SHIPPED')"
+                              >
+                                Mark Shipped
+                              </button>
+                              <button
+                                type="button"
+                                class="btn-deliver"
+                                [disabled]="updatingOrderId === (o.orderId || o.id)"
+                                (click)="onUpdateItemStatus((o.orderId || o.id)!, item.orderItemId, 'DELIVERED')"
+                              >
+                                Mark Delivered
+                              </button>
+                            } @else if ((item.itemStatus || o.status) === 'SHIPPED') {
+                              <button
+                                type="button"
+                                class="btn-edit"
+                                [disabled]="updatingOrderId === (o.orderId || o.id)"
+                                (click)="onUpdateItemStatus((o.orderId || o.id)!, item.orderItemId, 'OUT_FOR_DELIVERY')"
+                              >
+                                Out for Delivery
+                              </button>
+                              <button
+                                type="button"
+                                class="btn-deliver"
+                                [disabled]="updatingOrderId === (o.orderId || o.id)"
+                                (click)="onUpdateItemStatus((o.orderId || o.id)!, item.orderItemId, 'DELIVERED')"
+                              >
+                                Mark Delivered
+                              </button>
+                            } @else if ((item.itemStatus || o.status) === 'OUT_FOR_DELIVERY') {
+                              <button
+                                type="button"
+                                class="btn-deliver"
+                                [disabled]="updatingOrderId === (o.orderId || o.id)"
+                                (click)="onUpdateItemStatus((o.orderId || o.id)!, item.orderItemId, 'DELIVERED')"
+                              >
+                                Mark Delivered
+                              </button>
+                            } @else if ((item.itemStatus || o.status) === 'REFUND_REQUESTED') {
+                              <button
+                                type="button"
+                                class="btn-delete"
+                                [disabled]="updatingOrderId === (o.orderId || o.id)"
+                                (click)="onApproveItemRefund((o.orderId || o.id)!, item.orderItemId)"
+                              >
+                                Approve Refund
+                              </button>
+                            } @else {
+                              <span class="order-sub-date">—</span>
+                            }
+                          </div>
+                        </td>
+                      </tr>
+                    }
+                  }
+                </tbody>
+              </table>
             </div>
           }
         </div>
@@ -350,6 +507,59 @@ import { Product, CreateProductRequest } from '../../models/product.model';
       font-size: 13px;
       color: #71717a;
       font-weight: 600;
+    }
+
+    .inventory-header {
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .inventory-title-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .inventory-search-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1;
+      max-width: 320px;
+      min-width: 200px;
+    }
+
+    .inventory-search-input {
+      width: 100%;
+      background: #ffffff;
+      border: 1px solid #e4e4e7;
+      border-radius: 0;
+      padding: 7px 12px;
+      font-size: 13px;
+      color: #09090b;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    .inventory-search-input:focus {
+      border-color: #09090b;
+    }
+
+    .btn-clear-search {
+      background: #f4f4f5;
+      border: 1px solid #e4e4e7;
+      color: #09090b;
+      border-radius: 0;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn-clear-search:hover {
+      background: #e4e4e7;
     }
 
     .btn-toggle {
@@ -774,6 +984,74 @@ import { Product, CreateProductRequest } from '../../models/product.model';
       opacity: 0.4;
       cursor: not-allowed;
     }
+
+    .order-sub-date {
+      font-size: 11.5px;
+      color: #71717a;
+      margin-top: 2px;
+    }
+
+    .order-item-line {
+      font-size: 12.5px;
+      color: #27272a;
+      line-height: 1.4;
+    }
+
+    .refund-reason-line {
+      font-size: 11.5px;
+      color: #b45309;
+      margin-top: 4px;
+      font-weight: 600;
+    }
+
+    .order-status-pill {
+      display: inline-block;
+      padding: 3px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      background: #f4f4f5;
+      color: #18181b;
+      border: 1px solid #e4e4e7;
+    }
+
+    .order-status-pill.status-delivered {
+      background: #ecfdf5;
+      color: #065f46;
+      border-color: #a7f3d0;
+    }
+
+    .order-status-pill.status-cancelled {
+      background: #fef2f2;
+      color: #991b1b;
+      border-color: #fecaca;
+    }
+
+    .order-status-pill.status-refund {
+      background: #fffbeb;
+      color: #92400e;
+      border-color: #fde68a;
+    }
+
+    .btn-deliver {
+      background: #09090b;
+      color: #ffffff;
+      border: 1px solid #09090b;
+      border-radius: 0;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-deliver:hover:not(:disabled) {
+      background: #27272a;
+    }
+
+    .btn-deliver:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
   `]
 })
 export class MerchantComponent implements OnInit {
@@ -783,16 +1061,31 @@ export class MerchantComponent implements OnInit {
   updating = false;
   isCardMinimized = false;
   editingProduct: Product | null = null;
+  merchantOrders: OrderResponse[] = [];
+  ordersLoading = false;
+  updatingOrderId: number | null = null;
+  searchQuery = '';
   pageSize = 8;
   currentPage = 1;
 
+  get filteredProducts(): Product[] {
+    const q = this.searchQuery.trim().toLowerCase();
+    if (!q) return this.products;
+    return this.products.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        (p.description && p.description.toLowerCase().includes(q))
+    );
+  }
+
   get totalPages(): number {
-    return Math.max(1, Math.ceil(this.products.length / this.pageSize));
+    return Math.max(1, Math.ceil(this.filteredProducts.length / this.pageSize));
   }
 
   get paginatedProducts(): Product[] {
     const start = (this.currentPage - 1) * this.pageSize;
-    return this.products.slice(start, start + this.pageSize);
+    return this.filteredProducts.slice(start, start + this.pageSize);
   }
 
   get pageNumbers(): number[] {
@@ -800,11 +1093,22 @@ export class MerchantComponent implements OnInit {
   }
 
   get startItemIndex(): number {
-    return this.products.length === 0 ? 0 : (this.currentPage - 1) * this.pageSize + 1;
+    return this.filteredProducts.length === 0 ? 0 : (this.currentPage - 1) * this.pageSize + 1;
   }
 
   get endItemIndex(): number {
-    return Math.min(this.currentPage * this.pageSize, this.products.length);
+    return Math.min(this.currentPage * this.pageSize, this.filteredProducts.length);
+  }
+
+  onSearchChange(): void {
+    this.currentPage = 1;
+    this.cdr.markForCheck();
+  }
+
+  clearSearch(): void {
+    this.searchQuery = '';
+    this.currentPage = 1;
+    this.cdr.markForCheck();
   }
 
   goToPage(page: number): void {
@@ -833,6 +1137,7 @@ export class MerchantComponent implements OnInit {
 
   constructor(
     private productService: ProductService,
+    private orderService: OrderService,
     public auth: AuthService,
     private toast: ToastService,
     private cdr: ChangeDetectorRef
@@ -841,7 +1146,102 @@ export class MerchantComponent implements OnInit {
   ngOnInit(): void {
     if (this.auth.isLoggedIn() && this.auth.isMerchant()) {
       this.loadProducts();
+      this.loadMerchantOrders();
     }
+  }
+
+  loadMerchantOrders(): void {
+    this.ordersLoading = true;
+    this.cdr.markForCheck();
+    this.orderService.getMerchantOrders().subscribe({
+      next: (orders) => {
+        this.merchantOrders = orders || [];
+        this.ordersLoading = false;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.ordersLoading = false;
+        this.cdr.markForCheck();
+      }
+    });
+  }
+
+  onUpdateOrderStatus(orderId: number, status: string): void {
+    this.updatingOrderId = orderId;
+    this.cdr.markForCheck();
+    this.orderService.updateOrderStatus(orderId, status).subscribe({
+      next: (updated) => {
+        this.updatingOrderId = null;
+        this.toast.success('Status updated', `Order #ORD-${orderId} is now ${updated.status}`);
+        this.loadMerchantOrders();
+      },
+      error: (err) => {
+        this.updatingOrderId = null;
+        this.toast.error('Update failed', err.error?.message || 'Could not update order status');
+        this.cdr.markForCheck();
+      }
+    });
+  }
+
+  onUpdateItemStatus(orderId: number, orderItemId: number | undefined, status: string): void {
+    if (!orderItemId) {
+      this.onUpdateOrderStatus(orderId, status);
+      return;
+    }
+    this.updatingOrderId = orderId;
+    this.cdr.markForCheck();
+    this.orderService.updateOrderItemStatus(orderId, orderItemId, status).subscribe({
+      next: () => {
+        this.updatingOrderId = null;
+        this.toast.success('Item status updated', `Order #ORD-${orderId} item marked ${status}`);
+        this.loadMerchantOrders();
+      },
+      error: (err) => {
+        this.updatingOrderId = null;
+        this.toast.error('Update failed', err.error?.message || 'Could not update item status');
+        this.cdr.markForCheck();
+      }
+    });
+  }
+
+  onApproveRefund(orderId: number): void {
+    if (!confirm(`Approve refund for Order #ORD-${orderId}?`)) return;
+    this.updatingOrderId = orderId;
+    this.cdr.markForCheck();
+    this.orderService.approveRefund(orderId).subscribe({
+      next: () => {
+        this.updatingOrderId = null;
+        this.toast.success('Refund approved', `Order #ORD-${orderId} has been refunded`);
+        this.loadMerchantOrders();
+      },
+      error: (err) => {
+        this.updatingOrderId = null;
+        this.toast.error('Refund failed', err.error?.message || 'Could not approve refund');
+        this.cdr.markForCheck();
+      }
+    });
+  }
+
+  onApproveItemRefund(orderId: number, orderItemId: number | undefined): void {
+    if (!orderItemId) {
+      this.onApproveRefund(orderId);
+      return;
+    }
+    if (!confirm(`Approve refund for this item in Order #ORD-${orderId}?`)) return;
+    this.updatingOrderId = orderId;
+    this.cdr.markForCheck();
+    this.orderService.approveItemRefund(orderId, orderItemId).subscribe({
+      next: () => {
+        this.updatingOrderId = null;
+        this.toast.success('Item refund approved', `Item in Order #ORD-${orderId} has been refunded`);
+        this.loadMerchantOrders();
+      },
+      error: (err) => {
+        this.updatingOrderId = null;
+        this.toast.error('Refund failed', err.error?.message || 'Could not approve item refund');
+        this.cdr.markForCheck();
+      }
+    });
   }
 
   toggleCard(): void {

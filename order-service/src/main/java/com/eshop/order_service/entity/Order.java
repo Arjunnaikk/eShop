@@ -43,15 +43,31 @@ public class Order {
     @Column(name = "points_earned")
     private Integer pointsEarned = 0;
 
+    @Column(name = "refund_reason", length = 500)
+    private String refundReason;
+
+    @Column(name = "delivered_at")
+    private LocalDateTime deliveredAt;
+
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
     public Order(Long orderId, Long userId, BigDecimal totalAmount, String paymentMethod, String status, LocalDateTime createdAt) {
-        this(orderId, userId, totalAmount, paymentMethod, status, null, 0, BigDecimal.ZERO, 0, createdAt);
+        this(orderId, userId, totalAmount, paymentMethod, status, null, 0, BigDecimal.ZERO, 0, null, null, createdAt);
     }
 
     public Order(Long orderId, Long userId, BigDecimal totalAmount, String paymentMethod, String status, String idempotencyKey, LocalDateTime createdAt) {
-        this(orderId, userId, totalAmount, paymentMethod, status, idempotencyKey, 0, BigDecimal.ZERO, 0, createdAt);
+        this(orderId, userId, totalAmount, paymentMethod, status, idempotencyKey, 0, BigDecimal.ZERO, 0, null, null, createdAt);
+    }
+
+    public Order(Long orderId, Long userId, BigDecimal totalAmount, String paymentMethod, String status, String idempotencyKey,
+                 Integer pointsUsed, BigDecimal discountAmount, Integer pointsEarned, LocalDateTime createdAt) {
+        this(orderId, userId, totalAmount, paymentMethod, status, idempotencyKey, pointsUsed, discountAmount, pointsEarned, null, null, createdAt);
+    }
+
+    public Order(Long orderId, Long userId, BigDecimal totalAmount, String paymentMethod, String status, String idempotencyKey,
+                 Integer pointsUsed, BigDecimal discountAmount, Integer pointsEarned, String refundReason, LocalDateTime createdAt) {
+        this(orderId, userId, totalAmount, paymentMethod, status, idempotencyKey, pointsUsed, discountAmount, pointsEarned, refundReason, null, createdAt);
     }
 
     @PrePersist

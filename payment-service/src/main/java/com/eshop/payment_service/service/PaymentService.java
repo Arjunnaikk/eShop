@@ -22,4 +22,8 @@ public interface PaymentService {
     PaymentResponse getPaymentById(Long paymentId);
 
     List<PaymentResponse> getPaymentsByUserId(Long userId);
+
+    PaymentResponse refundPayment(Long orderId, String reason);
+
+    PaymentResponse refundPayment(Long orderId, java.math.BigDecimal amount, String reason);
 }

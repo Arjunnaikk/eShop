@@ -18,3 +18,26 @@ export interface CreateProductRequest {
   stockQuantity: number;
   imageUrl?: string;
 }
+
+export interface ProductReview {
+  id: number;
+  productId: number;
+  userId: number;
+  userName: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
+}
+
+export interface ProductReviewSummary {
+  productId: number;
+  averageRating: number;
+  reviewCount: number;
+  reviews: ProductReview[];
+}
+
+export interface CreateReviewRequest {
+  rating: number;
+  comment: string;
+  userName?: string;
+}

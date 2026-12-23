@@ -1,7 +1,7 @@
 import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { OrderService } from '../../services/order.service';
 import { PaymentService } from '../../services/payment.service';
 import { AuthService } from '../../services/auth.service';
@@ -168,13 +168,23 @@ import { OrderResponse, OrderItem } from '../../models/order.model';
                     </button>
                   }
 
-                  @if (getOrderStatus(order) === 'PENDING') {
+                  @if (getOrderStatus(order) === 'PENDING' || getOrderStatus(order) === 'CONFIRMED' || getOrderStatus(order) === 'SHIPPED') {
                     <button
                       type="button"
                       class="btn-chip btn-chip-danger"
                       (click)="cancelOrder(order.orderId || order.id!)"
                     >
                       Cancel
+                    </button>
+                  }
+
+                  @if (getOrderStatus(order) === 'DELIVERED' && isWithinReturnWindow(order)) {
+                    <button
+                      type="button"
+                      class="btn-chip btn-chip-outline"
+                      (click)="requestRefund(order.orderId || order.id!)"
+                    >
+                      Request Refund
                     </button>
                   }
 
@@ -197,8 +207,8 @@ import { OrderResponse, OrderItem } from '../../models/order.model';
 
               <!-- ITEMS GALLERY / ROWS -->
               <div class="order-items-grid">
-                @for (item of order.items; track item.productId) {
-                  <div class="order-item-card">
+                @for (item of order.items; track (item.orderItemId || item.productId)) {
+                  <div class="order-item-card clickable-item" (click)="openProduct(item.productId)" title="View product details">
                     <img
                       [src]="getItemImage(item.productName)"
                       [alt]="item.productName"
@@ -210,10 +220,22 @@ import { OrderResponse, OrderItem } from '../../models/order.model';
                       <div class="item-sub-meta">
                         <span class="item-qty-tag">×{{ item.quantity }}</span>
                         <span class="item-unit-price">₹{{ (item.price ?? item.unitPrice ?? 0) | number:'1.2-2' }}</span>
+                        @if (item.itemStatus && item.itemStatus !== getOrderStatus(order)) {
+                          <span class="item-status-tag">{{ item.itemStatus }}</span>
+                        }
                       </div>
                     </div>
                     <div class="item-amount">
                       <span class="item-subtotal-val">₹{{ item.subTotal | number:'1.2-2' }}</span>
+                      @if ((item.itemStatus || getOrderStatus(order)) === 'DELIVERED' && item.orderItemId && isWithinReturnWindow(order, item)) {
+                        <button
+                          type="button"
+                          class="btn-chip btn-chip-outline btn-item-return"
+                          (click)="requestItemRefund(order.orderId || order.id!, item, $event)"
+                        >
+                          Return Item
+                        </button>
+                      }
                     </div>
                   </div>
                 }
@@ -688,6 +710,10 @@ import { OrderResponse, OrderItem } from '../../models/order.model';
     }
 
     .item-amount {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 14px;
       text-align: right;
       flex-shrink: 0;
     }
@@ -696,6 +722,7 @@ import { OrderResponse, OrderItem } from '../../models/order.model';
       font-size: 14px;
       font-weight: 800;
       color: #09090b;
+      min-width: 72px;
     }
 
     /* CARD FOOTER */
@@ -987,6 +1014,45 @@ import { OrderResponse, OrderItem } from '../../models/order.model';
       background: #fafafa;
       border-top: 1px solid #e4e4e7;
     }
+
+    .clickable-item {
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .clickable-item:hover {
+      background: #fafafa;
+    }
+
+    .clickable-item:hover .item-title {
+      text-decoration: underline;
+    }
+
+    .item-status-tag {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      background: #f4f4f5;
+      border: 1px solid #e4e4e7;
+      color: #18181b;
+      letter-spacing: 0.3px;
+    }
+
+    .btn-item-return {
+      margin-top: 0;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 5px 12px;
+      letter-spacing: 0.2px;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+
+    .btn-item-return:hover {
+      background: #09090b;
+      color: #ffffff;
+      border-color: #09090b;
+    }
   `]
 })
 export class OrdersComponent implements OnInit {
@@ -1002,8 +1068,38 @@ export class OrdersComponent implements OnInit {
     private paymentService: PaymentService,
     public auth: AuthService,
     private toast: ToastService,
+    private router: Router,
     private cdr: ChangeDetectorRef
   ) {}
+
+  openProduct(productId: number): void {
+    this.router.navigate(['/products'], { queryParams: { productId } });
+  }
+
+  isWithinReturnWindow(order: OrderResponse, item?: OrderItem): boolean {
+    const ref = item?.deliveredAt || order.deliveredAt || order.createdAt;
+    if (!ref) return true;
+    const deliveredMs = new Date(ref).getTime();
+    if (Number.isNaN(deliveredMs)) return true;
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+    return Date.now() - deliveredMs <= sevenDaysMs;
+  }
+
+  requestItemRefund(orderId: number, item: OrderItem, event: MouseEvent): void {
+    event.stopPropagation();
+    if (!item.orderItemId) return;
+    const reason = prompt(`Enter reason for returning "${item.productName}":`);
+    if (!reason || !reason.trim()) return;
+    this.orderService.requestItemRefund(orderId, item.orderItemId, reason.trim()).subscribe({
+      next: () => {
+        this.toast.info('Return requested', `Return requested for ${item.productName}`);
+        this.loadOrders();
+      },
+      error: (err) => {
+        this.toast.error('Return request failed', err.error?.message || 'Could not request item return');
+      }
+    });
+  }
 
   ngOnInit(): void {
     if (this.auth.isLoggedIn()) {
@@ -1139,6 +1235,20 @@ export class OrdersComponent implements OnInit {
       },
       error: (err) => {
         this.toast.error('Cancellation failed', err.error?.message || 'Could not cancel order');
+      }
+    });
+  }
+
+  requestRefund(id: number): void {
+    const reason = prompt(`Enter reason for refunding Order #${id}:`);
+    if (!reason || !reason.trim()) return;
+    this.orderService.requestRefund(id, reason.trim()).subscribe({
+      next: () => {
+        this.toast.info('Refund requested', `Refund request submitted for Order #${id}`);
+        this.loadOrders();
+      },
+      error: (err) => {
+        this.toast.error('Refund request failed', err.error?.message || 'Could not request refund');
       }
     });
   }

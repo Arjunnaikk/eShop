@@ -2,7 +2,9 @@ package com.eshop.product.controller;
 
 import com.eshop.product.dto.ProductRequest;
 import com.eshop.product.dto.ProductResponse;
+import com.eshop.product.dto.ProductReviewDto;
 import com.eshop.product.exception.BadRequestException;
+import com.eshop.product.service.ProductReviewService;
 import com.eshop.product.service.ProductService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -23,6 +25,7 @@ import java.util.List;
 public class ProductController {
 
     private final ProductService productService;
+    private final ProductReviewService productReviewService;
 
     private Long verifyMerchantAndGetId(HttpServletRequest request) {
         String role = request.getHeader("X-User-Role");
@@ -93,6 +96,39 @@ public class ProductController {
             @PathVariable Long id,
             @RequestParam int quantity) {
         return ResponseEntity.ok(productService.deductStock(id, quantity));
+    }
+
+    // 7. INTERNAL: Restore stock when an order is cancelled or refunded
+    @PostMapping("/{id}/restore-stock")
+    @Operation(summary = "Restore product stock (Internal / Order Service)")
+    public ResponseEntity<ProductResponse> restoreStock(
+            @PathVariable Long id,
+            @RequestParam int quantity) {
+        return ResponseEntity.ok(productService.restoreStock(id, quantity));
+    }
+
+    // 8. PUBLIC: Get product reviews & average rating
+    @GetMapping("/{id}/reviews")
+    @Operation(summary = "Get product reviews", security = {})
+    public ResponseEntity<ProductReviewDto.SummaryResponse> getReviews(@PathVariable Long id) {
+        return ResponseEntity.ok(productReviewService.getProductReviews(id));
+    }
+
+    // 9. AUTHENTICATED USER: Submit or update product review
+    @PostMapping("/{id}/reviews")
+    @Operation(summary = "Submit or update product review", security = @SecurityRequirement(name = "BearerAuth"))
+    public ResponseEntity<ProductReviewDto.ReviewItem> addReview(
+            HttpServletRequest request,
+            @PathVariable Long id,
+            @Valid @RequestBody ProductReviewDto.CreateRequest reviewRequest) {
+        String userId = request.getHeader("X-User-Id");
+        if (userId == null || userId.isBlank()) {
+            throw new BadRequestException("Unauthorized: Missing user authentication");
+        }
+        return new ResponseEntity<>(
+                productReviewService.addOrUpdateReview(id, Long.valueOf(userId), reviewRequest),
+                HttpStatus.CREATED
+        );
     }
 }
 

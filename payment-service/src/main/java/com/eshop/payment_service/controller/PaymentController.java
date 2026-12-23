@@ -79,4 +79,17 @@ public class PaymentController {
         List<PaymentResponse> response = paymentService.getPaymentsByUserId(userId);
         return ResponseEntity.ok(response);
     }
+
+    @PostMapping("/refund/{orderId}")
+    @Operation(summary = "Refund Payment by Order ID", description = "Marks a successful payment as REFUNDED (or processes partial item refund) and triggers Razorpay refund when applicable")
+    public ResponseEntity<PaymentResponse> refundPayment(
+            @PathVariable Long orderId,
+            @RequestBody(required = false) java.util.Map<String, Object> body) {
+        String reason = body != null && body.get("reason") != null ? String.valueOf(body.get("reason")) : null;
+        java.math.BigDecimal amount = null;
+        if (body != null && body.get("amount") != null) {
+            amount = new java.math.BigDecimal(String.valueOf(body.get("amount")));
+        }
+        return ResponseEntity.ok(paymentService.refundPayment(orderId, amount, reason));
+    }
 }

@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { Product, CreateProductRequest } from '../models/product.model';
+import { Product, CreateProductRequest, ProductReview, ProductReviewSummary, CreateReviewRequest } from '../models/product.model';
 
 @Injectable({
   providedIn: 'root'
@@ -34,5 +34,13 @@ export class ProductService {
 
   deleteProduct(id: number): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}/${id}`);
+  }
+
+  getProductReviews(productId: number): Observable<ProductReviewSummary> {
+    return this.http.get<ProductReviewSummary>(`${this.baseUrl}/${productId}/reviews`);
+  }
+
+  addProductReview(productId: number, review: CreateReviewRequest): Observable<ProductReview> {
+    return this.http.post<ProductReview>(`${this.baseUrl}/${productId}/reviews`, review);
   }
 }

@@ -1,10 +1,15 @@
 export interface OrderItem {
+  orderItemId?: number;
   productId: number;
   productName: string;
   price?: number;
   unitPrice?: number;
   quantity: number;
   subTotal: number;
+  merchantId?: number;
+  itemStatus?: string;
+  refundReason?: string;
+  deliveredAt?: string;
 }
 
 export interface OrderResponse {
@@ -18,6 +23,8 @@ export interface OrderResponse {
   pointsUsed?: number;
   discountAmount?: number;
   pointsEarned?: number;
+  refundReason?: string;
+  deliveredAt?: string;
   createdAt: string;
   items: OrderItem[];
 }

@@ -108,4 +108,19 @@ public class ProductService {
         Product updatedProduct = productRepository.save(product);
         return ProductResponse.fromEntity(updatedProduct);
     }
+
+    @Transactional
+    public ProductResponse restoreStock(Long id, int quantity) {
+        log.info("Restoring stock for product ID: {}, quantity: {}", id, quantity);
+
+        if (quantity <= 0) {
+            throw new BadRequestException("Quantity to restore must be greater than zero");
+        }
+        Product product = productRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found with id: " + id));
+
+        product.setStockQuantity(product.getStockQuantity() + quantity);
+        Product updatedProduct = productRepository.save(product);
+        return ProductResponse.fromEntity(updatedProduct);
+    }
 }

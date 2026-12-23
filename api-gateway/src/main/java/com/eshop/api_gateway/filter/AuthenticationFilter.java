@@ -91,12 +91,20 @@ public class AuthenticationFilter extends AbstractGatewayFilterFactory<Authentic
             String role = jwtUtil.extractRole(token);
             Long userId = jwtUtil.extractUserId(token);
 
-            // MERCHANT-ONLY CHECK: Adding/updating products requires MERCHANT role
-            if (path.startsWith("/api/products") &&
+            // MERCHANT-ONLY CHECK: Adding/updating products requires MERCHANT role (customers may still POST reviews)
+            if (path.startsWith("/api/products") && !path.endsWith("/reviews") &&
                     (HttpMethod.POST.equals(method) || HttpMethod.PUT.equals(method) || HttpMethod.DELETE.equals(method))) {
 
                 if (!"MERCHANT".equalsIgnoreCase(role)) {
                     // Customers receive 403 FORBIDDEN if they try to add/edit products
+                    return onError(exchange, HttpStatus.FORBIDDEN);
+                }
+            }
+
+            // MERCHANT-ONLY CHECK: Updating order/item delivery status, approving refunds, or viewing merchant orders
+            if ((path.startsWith("/api/orders/merchant") && HttpMethod.GET.equals(method))
+                    || (path.matches("^/api/orders/\\d+(/items/\\d+)?/(status|refund/approve)$") && HttpMethod.PUT.equals(method))) {
+                if (!"MERCHANT".equalsIgnoreCase(role)) {
                     return onError(exchange, HttpStatus.FORBIDDEN);
                 }
             }

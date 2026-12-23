@@ -1,13 +1,13 @@
 import { Component, OnInit, ChangeDetectorRef, effect, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { ProductService } from '../../services/product.service';
 import { CartService } from '../../services/cart.service';
 import { OrderService } from '../../services/order.service';
 import { AuthService } from '../../services/auth.service';
 import { ToastService } from '../../services/toast.service';
-import { Product } from '../../models/product.model';
+import { Product, ProductReviewSummary } from '../../models/product.model';
 import { RecommendationItem } from '../../models/order.model';
 
 interface CategoryItem {
@@ -319,6 +319,68 @@ interface CategoryItem {
                     </div>
                   </div>
                 }
+
+                <!-- CUSTOMER REVIEWS & FEEDBACK -->
+                <div class="modal-reviews-section">
+                  <div class="reviews-header-row">
+                    <span class="modal-section-title">Customer Reviews</span>
+                    @if (reviewsSummary && reviewsSummary.reviewCount > 0) {
+                      <span class="avg-rating-pill">
+                        ★ {{ reviewsSummary.averageRating }} ({{ reviewsSummary.reviewCount }})
+                      </span>
+                    }
+                  </div>
+
+                  @if (auth.isLoggedIn()) {
+                    <div class="review-form">
+                      <div class="star-picker">
+                        @for (star of [1, 2, 3, 4, 5]; track star) {
+                          <button
+                            type="button"
+                            class="star-btn"
+                            [class.active]="star <= reviewRating"
+                            (click)="reviewRating = star"
+                          >
+                            ★
+                          </button>
+                        }
+                        <span class="star-label">{{ reviewRating }}/5</span>
+                      </div>
+                      <textarea
+                        [(ngModel)]="reviewComment"
+                        rows="2"
+                        class="review-textarea"
+                        placeholder="Share your feedback on this product..."
+                      ></textarea>
+                      <button
+                        type="button"
+                        class="btn-submit-review"
+                        [disabled]="submittingReview || !reviewComment.trim()"
+                        (click)="submitReview()"
+                      >
+                        {{ submittingReview ? 'Submitting...' : 'Submit Review' }}
+                      </button>
+                    </div>
+                  }
+
+                  @if (reviewsLoading) {
+                    <p class="reviews-empty">Loading reviews...</p>
+                  } @else if (!reviewsSummary || reviewsSummary.reviews.length === 0) {
+                    <p class="reviews-empty">No reviews yet. Be the first to review this product.</p>
+                  } @else {
+                    <div class="reviews-list">
+                      @for (rev of reviewsSummary.reviews; track rev.id) {
+                        <div class="review-item">
+                          <div class="review-item-top">
+                            <span class="review-author">{{ rev.userName }}</span>
+                            <span class="review-stars">{{ '★'.repeat(rev.rating) }}{{ '☆'.repeat(5 - rev.rating) }}</span>
+                          </div>
+                          <p class="review-text">{{ rev.comment }}</p>
+                        </div>
+                      }
+                    </div>
+                  }
+                </div>
               </div>
             </div>
           </div>
@@ -893,8 +955,10 @@ interface CategoryItem {
       border-radius: 0;
       width: 100%;
       max-width: 860px;
-      max-height: 90vh;
-      overflow-y: auto;
+      max-height: 88vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
       position: relative;
       box-shadow: 0 24px 64px rgba(0, 0, 0, 0.25);
       animation: modalFadeIn 0.2s ease-out;
@@ -914,7 +978,7 @@ interface CategoryItem {
     .btn-modal-close {
       position: absolute;
       top: 14px;
-      right: 14px;
+      right: 18px;
       z-index: 20;
       width: 34px;
       height: 34px;
@@ -939,12 +1003,9 @@ interface CategoryItem {
     .modal-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-    }
-
-    @media (max-width: 760px) {
-      .modal-grid {
-        grid-template-columns: 1fr;
-      }
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
     }
 
     .modal-image-col {
@@ -955,13 +1016,14 @@ interface CategoryItem {
       align-items: center;
       justify-content: center;
       border-right: 1px solid #e4e4e7;
+      overflow: hidden;
     }
 
     .modal-product-img {
       width: 100%;
       height: 100%;
       min-height: 360px;
-      max-height: 480px;
+      max-height: 88vh;
       object-fit: cover;
       display: block;
     }
@@ -975,10 +1037,50 @@ interface CategoryItem {
     }
 
     .modal-details-col {
-      padding: 32px 28px;
+      padding: 32px 30px 32px 28px;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
+      overflow-y: auto;
+      max-height: 88vh;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(113, 113, 122, 0.45) transparent;
+    }
+
+    .modal-details-col::-webkit-scrollbar,
+    .reviews-list::-webkit-scrollbar {
+      width: 5px;
+    }
+
+    .modal-details-col::-webkit-scrollbar-track,
+    .reviews-list::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .modal-details-col::-webkit-scrollbar-thumb,
+    .reviews-list::-webkit-scrollbar-thumb {
+      background: rgba(113, 113, 122, 0.4);
+      border-radius: 999px;
+    }
+
+    .modal-details-col::-webkit-scrollbar-thumb:hover,
+    .reviews-list::-webkit-scrollbar-thumb:hover {
+      background: rgba(113, 113, 122, 0.75);
+    }
+
+    @media (max-width: 760px) {
+      .modal-dialog {
+        overflow-y: auto;
+      }
+
+      .modal-grid {
+        grid-template-columns: 1fr;
+        overflow: visible;
+      }
+
+      .modal-details-col {
+        overflow-y: visible;
+        max-height: none;
+      }
     }
 
     .modal-header-meta {
@@ -1209,19 +1311,19 @@ interface CategoryItem {
 
     .rec-grid {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 8px;
     }
 
     @media (max-width: 960px) {
       .rec-grid {
-        grid-template-columns: repeat(2, 1fr);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
       }
     }
 
     @media (max-width: 540px) {
       .rec-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
     }
 
@@ -1230,6 +1332,9 @@ interface CategoryItem {
       align-items: center;
       gap: 12px;
       padding: 10px;
+      min-width: 0;
+      overflow: hidden;
+      box-sizing: border-box;
       background: #ffffff;
       border: 1px solid #e4e4e7;
       cursor: pointer;
@@ -1249,6 +1354,7 @@ interface CategoryItem {
     }
 
     .rec-body {
+      flex: 1;
       min-width: 0;
       display: flex;
       flex-direction: column;
@@ -1334,6 +1440,143 @@ interface CategoryItem {
       font-size: 11px;
       color: #71717a;
     }
+
+    /* MODAL REVIEWS */
+    .modal-reviews-section {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid #f4f4f5;
+    }
+
+    .reviews-header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .avg-rating-pill {
+      font-size: 12px;
+      font-weight: 800;
+      color: #09090b;
+      background: #f4f4f5;
+      padding: 2px 8px;
+      border: 1px solid #e4e4e7;
+    }
+
+    .review-form {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 12px;
+      padding: 10px;
+      background: #fafafa;
+      border: 1px solid #e4e4e7;
+    }
+
+    .star-picker {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .star-btn {
+      background: transparent;
+      border: none;
+      font-size: 18px;
+      line-height: 1;
+      color: #d4d4d8;
+      cursor: pointer;
+      padding: 0 2px;
+    }
+
+    .star-btn.active {
+      color: #f59e0b;
+    }
+
+    .star-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #52525b;
+      margin-left: 6px;
+    }
+
+    .review-textarea {
+      width: 100%;
+      box-sizing: border-box;
+      border: 1px solid #e4e4e7;
+      padding: 8px 10px;
+      font-size: 12.5px;
+      font-family: inherit;
+      resize: vertical;
+      outline: none;
+    }
+
+    .review-textarea:focus {
+      border-color: #09090b;
+    }
+
+    .btn-submit-review {
+      align-self: flex-end;
+      background: #09090b;
+      color: #ffffff;
+      border: none;
+      padding: 6px 14px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-submit-review:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .reviews-empty {
+      font-size: 12.5px;
+      color: #71717a;
+      margin: 4px 0 0;
+    }
+
+    .reviews-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 180px;
+      overflow-y: auto;
+    }
+
+    .review-item {
+      padding: 8px 10px;
+      border: 1px solid #f4f4f5;
+      background: #ffffff;
+    }
+
+    .review-item-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 4px;
+    }
+
+    .review-author {
+      font-size: 12px;
+      font-weight: 700;
+      color: #09090b;
+    }
+
+    .review-stars {
+      font-size: 12px;
+      color: #f59e0b;
+      letter-spacing: 1px;
+    }
+
+    .review-text {
+      font-size: 12.5px;
+      color: #3f3f46;
+      margin: 0;
+      line-height: 1.4;
+    }
   `]
 })
 export class ProductListComponent implements OnInit {
@@ -1351,6 +1594,11 @@ export class ProductListComponent implements OnInit {
   selectedProduct: Product | null = null;
   recommendedProducts: { product: Product; reason: string }[] = [];
   modalAssociatedProducts: { product: Product; reason: string }[] = [];
+  reviewsSummary: ProductReviewSummary | null = null;
+  reviewsLoading = false;
+  reviewRating = 5;
+  reviewComment = '';
+  submittingReview = false;
 
   get visibleProducts(): Product[] {
     return this.filteredProducts.slice(0, this.visibleCount);
@@ -1426,6 +1674,7 @@ export class ProductListComponent implements OnInit {
     public auth: AuthService,
     private toast: ToastService,
     private router: Router,
+    private route: ActivatedRoute,
     private cdr: ChangeDetectorRef
   ) {
     // Listen to navbar search changes
@@ -1483,6 +1732,9 @@ export class ProductListComponent implements OnInit {
   openProductModal(product: Product): void {
     this.selectedProduct = product;
     this.modalAssociatedProducts = this.buildSameCategoryFallback(product, [], 3);
+    this.reviewRating = 5;
+    this.reviewComment = '';
+    this.loadProductReviews(product.id);
     this.cdr.markForCheck();
 
     this.orderService.getFrequentlyBoughtTogether([product.id], 3).subscribe({
@@ -1492,6 +1744,45 @@ export class ProductListComponent implements OnInit {
         this.cdr.markForCheck();
       },
       error: () => {}
+    });
+  }
+
+  loadProductReviews(productId: number): void {
+    this.reviewsLoading = true;
+    this.reviewsSummary = null;
+    this.productService.getProductReviews(productId).subscribe({
+      next: (summary) => {
+        this.reviewsSummary = summary;
+        this.reviewsLoading = false;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.reviewsLoading = false;
+        this.cdr.markForCheck();
+      }
+    });
+  }
+
+  submitReview(): void {
+    if (!this.selectedProduct || !this.reviewComment.trim() || this.submittingReview) return;
+    this.submittingReview = true;
+    const userName = this.auth.currentUser()?.name || 'Customer';
+    this.productService.addProductReview(this.selectedProduct.id, {
+      rating: this.reviewRating,
+      comment: this.reviewComment.trim(),
+      userName
+    }).subscribe({
+      next: () => {
+        this.submittingReview = false;
+        this.reviewComment = '';
+        this.toast.success('Review submitted', 'Thank you for your feedback!');
+        this.loadProductReviews(this.selectedProduct!.id);
+      },
+      error: (err) => {
+        this.submittingReview = false;
+        this.toast.error('Review failed', err.error?.message || 'Could not submit review');
+        this.cdr.markForCheck();
+      }
     });
   }
 
@@ -1532,6 +1823,14 @@ export class ProductListComponent implements OnInit {
         this.applyFilter();
         this.loading = false;
         this.loadRecommendations();
+
+        const targetId = Number(this.route.snapshot.queryParamMap.get('productId'));
+        if (targetId) {
+          const match = this.products.find((p) => p.id === targetId);
+          if (match) {
+            this.openProductModal(match);
+          }
+        }
         this.cdr.markForCheck();
       },
       error: () => {

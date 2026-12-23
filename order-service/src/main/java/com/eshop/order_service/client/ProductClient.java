@@ -34,4 +34,33 @@ public class ProductClient {
         }
     }
 
+    public void restoreStock(Long productId, Long quantity) {
+        try {
+            restClient.post()
+                    .uri("/api/products/{id}/restore-stock?quantity={qty}", productId, quantity)
+                    .retrieve()
+                    .onStatus(HttpStatusCode::isError, (request, response) -> {
+                        throw new BadRequestException("Could not restore stock for product #" + productId);
+                    })
+                    .toBodilessEntity();
+        } catch (BadRequestException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BadRequestException("Could not connect to Product Service at port 8082: " + e.getMessage());
+        }
+    }
+
+    public ProductDetails getProductById(Long productId) {
+        try {
+            return restClient.get()
+                    .uri("/api/products/{id}", productId)
+                    .retrieve()
+                    .body(ProductDetails.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public record ProductDetails(Long id, String name, Long merchantId) {}
+
 }

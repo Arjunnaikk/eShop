@@ -316,6 +316,57 @@ public class PaymentServiceImpl implements PaymentService {
                 .toList();
     }
 
+    @Override
+    @Transactional
+    public PaymentResponse refundPayment(Long orderId, String reason) {
+        return refundPayment(orderId, null, reason);
+    }
+
+    @Override
+    @Transactional
+    public PaymentResponse refundPayment(Long orderId, BigDecimal amount, String reason) {
+        Payment payment = paymentRepository.findByOrderId(orderId)
+                .orElseThrow(() -> new RuntimeException("Payment not found for orderId: " + orderId));
+
+        if (payment.getStatus() == PaymentStatus.REFUNDED) {
+            log.info("Idempotent refund: paymentId={} for orderId={} is already REFUNDED", payment.getId(), orderId);
+            return mapToPaymentResponse(payment);
+        }
+
+        if (payment.getStatus() != PaymentStatus.SUCCESS) {
+            throw new IllegalStateException("Only SUCCESS payments can be refunded. Current status: " + payment.getStatus());
+        }
+
+        BigDecimal refundAmount = (amount != null && amount.compareTo(BigDecimal.ZERO) > 0 && amount.compareTo(payment.getAmount()) < 0)
+                ? amount
+                : payment.getAmount();
+        boolean isPartial = refundAmount.compareTo(payment.getAmount()) < 0;
+
+        if (payment.getRazorpayPaymentId() != null && !payment.getRazorpayPaymentId().isBlank()) {
+            try {
+                JSONObject refundRequest = new JSONObject();
+                long amountInPaise = refundAmount.multiply(BigDecimal.valueOf(100)).longValue();
+                refundRequest.put("amount", amountInPaise);
+                if (reason != null && !reason.isBlank()) {
+                    JSONObject notes = new JSONObject();
+                    notes.put("reason", reason);
+                    refundRequest.put("notes", notes);
+                }
+                razorpayClient.payments.refund(payment.getRazorpayPaymentId(), refundRequest);
+                log.info("Razorpay {} refund initiated for paymentId={}, amount={}", isPartial ? "partial" : "full", payment.getId(), refundAmount);
+            } catch (Exception e) {
+                log.warn("Razorpay refund API call failed for orderId={} (recording local status): {}", orderId, e.getMessage());
+            }
+        }
+
+        if (!isPartial) {
+            payment.setStatus(PaymentStatus.REFUNDED);
+        }
+        payment.setFailureReason(reason != null && !reason.isBlank() ? reason : "Refunded ₹" + refundAmount);
+        payment = paymentRepository.save(payment);
+        return mapToPaymentResponse(payment);
+    }
+
     private boolean verifySignature(String orderId, String paymentId, String actualSignature, String secret) {
         return verifyHmacHex(orderId + "|" + paymentId, actualSignature, secret);
     }
